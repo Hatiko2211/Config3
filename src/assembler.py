@@ -54,18 +54,42 @@ def format_fields(fields):
     return ", ".join(f"{key}={value}" for key, value in zip("ABCD", fields))
 
 
+OPCODE_WIDTH = 5
+COMMAND_BYTES = 6
+WIDTHS_BY_OPCODE = {code: widths for code, widths in FORMATS.values()}
+
+
+def encode(fields):
+    """Упаковывает поля команды от младших битов к старшим."""
+    word = fields[0]
+    offset = OPCODE_WIDTH
+    for value, width in zip(fields[1:], WIDTHS_BY_OPCODE[fields[0]]):
+        word |= value << offset
+        offset += width
+    return word.to_bytes(COMMAND_BYTES, "little")
+
+
 def main():
     """Запускает ассемблер из командной строки."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="исходный файл")
     parser.add_argument("output", type=Path, help="путь к двоичному файлу")
-    parser.add_argument("--test", action="store_true", help="показать поля")
+    parser.add_argument("--test", action="store_true", help="показать байты")
+    parser.add_argument("--ir", action="store_true", help="показать поля")
     args = parser.parse_args()
     try:
         program = parse(args.source.read_text(encoding="utf-8-sig"))
-        if args.test:
+        if args.source.resolve() == args.output.resolve():
+            raise ValueError("пути исходного и выходного файлов совпадают")
+        commands = [encode(fields) for fields in program]
+        args.output.write_bytes(b"".join(commands))
+        if args.ir:
             for fields in program:
                 print(format_fields(fields))
+        if args.test:
+            for command in commands:
+                print(", ".join(f"0x{byte:02X}" for byte in command))
+        print(f"Ассемблировано команд: {len(program)}")
     except (ValueError, OSError) as error:
         print(f"Ошибка: {error}", file=sys.stderr)
         return 1
